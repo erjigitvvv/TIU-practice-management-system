@@ -1,0 +1,506 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+enum Role {
+  STUDENT
+  SUPERVISOR
+  HEAD_OF_DEPARTMENT
+  DEAN_OFFICE
+  CAREER_CENTER
+  COMPANY_MENTOR
+  ADMIN
+}
+
+enum Locale {
+  uz
+  ru
+  en
+}
+
+enum PracticeType {
+  EDUCATIONAL
+  INDUSTRIAL
+  PRE_GRADUATION
+}
+
+enum ApplicationStatus {
+  DRAFT
+  PENDING_SUPERVISOR
+  PENDING_HEAD
+  PENDING_DEAN
+  PENDING_CAREER
+  PENDING_MENTOR
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalDecision {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ContractType {
+  REFERRAL
+  TRIPARTITE
+  CERTIFICATE
+}
+
+enum ContractStatus {
+  DRAFT
+  GENERATED
+  SIGNED
+  REVOKED
+}
+
+enum LogbookStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  EXCUSED
+  LATE
+}
+
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REVISION_REQUIRED
+}
+
+enum NotificationType {
+  INFO
+  APPROVAL
+  ATTENDANCE
+  LOGBOOK
+  GRADING
+  CONTRACT
+  SYSTEM
+}
+
+// =============================================================================
+// Models
+// =============================================================================
+
+model User {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  passwordHash     String
+  firstName        String
+  lastName         String
+  middleName       String?
+  phone            String?
+  role             Role     @default(STUDENT)
+  locale           Locale   @default(uz)
+  isActive         Boolean  @default(true)
+  telegramId       String?  @unique
+  telegramUsername String?
+  refreshTokenHash String?
+
+  facultyId    String?
+  faculty      Faculty?    @relation("FacultyUsers", fields: [facultyId], references: [id], onDelete: SetNull)
+  departmentId String?
+  department   Department? @relation("DepartmentUsers", fields: [departmentId], references: [id], onDelete: SetNull)
+  companyId    String?
+  company      Company?    @relation("CompanyMentors", fields: [companyId], references: [id], onDelete: SetNull)
+
+  studentProfile         StudentProfile?     @relation("UserStudentProfile")
+  studentApplications    Application[]       @relation("StudentApplications")
+  supervisedApplications Application[]       @relation("SupervisorApplications")
+  approvalSteps          ApprovalStep[]      @relation("StepApprover")
+  issuedContracts        Contract[]          @relation("ContractIssuer")
+  logbookEntries         LogbookEntry[]      @relation("StudentLogbooks")
+  studentAttendances     Attendance[]        @relation("StudentAttendances")
+  markedAttendances      Attendance[]        @relation("AttendanceMarker")
+  finalReports           FinalReport[]       @relation("StudentReports")
+  studentEvaluations     Evaluation[]        @relation("StudentEvaluations")
+  mentorEvaluations      Evaluation[]        @relation("MentorEvaluations")
+  supervisorEvaluations  Evaluation[]        @relation("SupervisorEvaluations")
+  headEvaluations        Evaluation[]        @relation("HeadEvaluations")
+  notifications          Notification[]      @relation("UserNotifications")
+  telegramLinkTokens     TelegramLinkToken[] @relation("UserTelegramTokens")
+  auditLogs              AuditLog[]          @relation("UserAuditLogs")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role])
+  @@index([facultyId])
+  @@index([departmentId])
+  @@index([companyId])
+}
+
+model Faculty {
+  id       String  @id @default(cuid())
+  code     String  @unique
+  nameUz   String
+  nameRu   String
+  nameEn   String
+  isActive Boolean @default(true)
+
+  departments     Department[]
+  users           User[]           @relation("FacultyUsers")
+  studentProfiles StudentProfile[]
+  practicePeriods PracticePeriod[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Department {
+  id        String  @id @default(cuid())
+  facultyId String
+  faculty   Faculty @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+  code      String  @unique
+  nameUz    String
+  nameRu    String
+  nameEn    String
+  isActive  Boolean @default(true)
+
+  users           User[]           @relation("DepartmentUsers")
+  studentProfiles StudentProfile[]
+  practiceSlots   PracticeSlot[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([facultyId])
+}
+
+model StudentProfile {
+  id            String     @id @default(cuid())
+  userId        String     @unique
+  user          User       @relation("UserStudentProfile", fields: [userId], references: [id], onDelete: Cascade)
+  studentCode   String     @unique
+  facultyId     String
+  faculty       Faculty    @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  departmentId  String
+  department    Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  groupName     String
+  courseYear    Int        @default(3)
+  gpa           Float?
+  admissionYear Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([facultyId])
+  @@index([departmentId])
+}
+
+model PracticePeriod {
+  id                  String       @id @default(cuid())
+  facultyId           String
+  faculty             Faculty      @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+  nameUz              String
+  nameRu              String
+  nameEn              String
+  practiceType        PracticeType @default(INDUSTRIAL)
+  academicYear        String
+  startDate           DateTime
+  endDate             DateTime
+  applicationDeadline DateTime
+  isActive            Boolean      @default(true)
+
+  practiceSlots PracticeSlot[]
+  applications  Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([facultyId])
+  @@index([isActive])
+}
+
+model Company {
+  id           String  @id @default(cuid())
+  name         String
+  tin          String? @unique
+  industry     String?
+  address      String
+  city         String? @default("Tashkent")
+  website      String?
+  contactName  String
+  contactPhone String
+  contactEmail String?
+  description  String?
+  isVerified   Boolean @default(true)
+  isActive     Boolean @default(true)
+
+  mentors       User[]         @relation("CompanyMentors")
+  practiceSlots PracticeSlot[]
+  applications  Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+}
+
+model PracticeSlot {
+  id               String         @id @default(cuid())
+  companyId        String
+  company          Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  practicePeriodId String
+  practicePeriod   PracticePeriod @relation(fields: [practicePeriodId], references: [id], onDelete: Cascade)
+  departmentId     String?
+  department       Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  titleUz          String
+  titleRu          String
+  titleEn          String
+  description      String?
+  quota            Int            @default(5)
+  filledCount      Int            @default(0)
+  isActive         Boolean        @default(true)
+
+  applications Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([practicePeriodId])
+  @@index([departmentId])
+}
+
+model Application {
+  id               String            @id @default(cuid())
+  studentId        String
+  student          User              @relation("StudentApplications", fields: [studentId], references: [id], onDelete: Cascade)
+  practicePeriodId String
+  practicePeriod   PracticePeriod    @relation(fields: [practicePeriodId], references: [id], onDelete: Restrict)
+  practiceSlotId   String
+  practiceSlot     PracticeSlot      @relation(fields: [practiceSlotId], references: [id], onDelete: Restrict)
+  companyId        String
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  supervisorId     String?
+  supervisor       User?             @relation("SupervisorApplications", fields: [supervisorId], references: [id], onDelete: SetNull)
+  status           ApplicationStatus @default(DRAFT)
+  currentStep      Int               @default(1)
+  motivation       String?
+  rejectionReason  String?
+  submittedAt      DateTime?
+  approvedAt       DateTime?
+
+  approvalSteps  ApprovalStep[]
+  contract       Contract?
+  logbookEntries LogbookEntry[]
+  attendances    Attendance[]
+  finalReport    FinalReport?
+  evaluation     Evaluation?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([studentId, practicePeriodId])
+  @@index([studentId])
+  @@index([practicePeriodId])
+  @@index([companyId])
+  @@index([supervisorId])
+  @@index([status])
+}
+
+model ApprovalStep {
+  id            String           @id @default(cuid())
+  applicationId String
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  stepOrder     Int
+  role          Role
+  approverId    String?
+  approver      User?            @relation("StepApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  decision      ApprovalDecision @default(PENDING)
+  comment       String?
+  decidedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([applicationId, stepOrder])
+  @@index([applicationId])
+  @@index([approverId])
+}
+
+model Contract {
+  id               String         @id @default(cuid())
+  applicationId    String         @unique
+  application      Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  contractNumber   String         @unique
+  verificationCode String         @unique
+  type             ContractType   @default(TRIPARTITE)
+  status           ContractStatus @default(GENERATED)
+  pdfPath          String?
+  issuedById       String?
+  issuedBy         User?          @relation("ContractIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  signedAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([verificationCode])
+}
+
+model LogbookEntry {
+  id                String        @id @default(cuid())
+  applicationId     String
+  application       Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  studentId         String
+  student           User          @relation("StudentLogbooks", fields: [studentId], references: [id], onDelete: Cascade)
+  entryDate         DateTime
+  tasksCompleted    String
+  skillsLearned     String?
+  hoursSpent        Float         @default(8)
+  status            LogbookStatus @default(PENDING)
+  supervisorComment String?
+  mentorComment     String?
+  mentorApproved    Boolean       @default(false)
+  supervisorApproved Boolean      @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([applicationId])
+  @@index([studentId])
+  @@index([entryDate])
+}
+
+model Attendance {
+  id            String           @id @default(cuid())
+  applicationId String
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       User             @relation("StudentAttendances", fields: [studentId], references: [id], onDelete: Cascade)
+  date          DateTime         @db.Date
+  status        AttendanceStatus @default(PRESENT)
+  checkInTime   DateTime?
+  checkOutTime  DateTime?
+  markedById    String?
+  markedBy      User?            @relation("AttendanceMarker", fields: [markedById], references: [id], onDelete: SetNull)
+  notes         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([applicationId, date])
+  @@index([studentId])
+  @@index([date])
+}
+
+model FinalReport {
+  id                 String       @id @default(cuid())
+  applicationId      String       @unique
+  application        Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  studentId          String
+  student            User         @relation("StudentReports", fields: [studentId], references: [id], onDelete: Cascade)
+  title              String
+  summary            String
+  fileUrl            String?
+  status             ReportStatus @default(DRAFT)
+  supervisorFeedback String?
+  submittedAt        DateTime?
+  approvedAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([status])
+}
+
+model Evaluation {
+  id                 String      @id @default(cuid())
+  applicationId      String      @unique
+  application        Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  studentId          String
+  student            User        @relation("StudentEvaluations", fields: [studentId], references: [id], onDelete: Cascade)
+
+  mentorId           String?
+  mentor             User?       @relation("MentorEvaluations", fields: [mentorId], references: [id], onDelete: SetNull)
+  mentorScore        Float?
+  mentorComment      String?
+  mentorGradedAt     DateTime?
+
+  supervisorId       String?
+  supervisor         User?       @relation("SupervisorEvaluations", fields: [supervisorId], references: [id], onDelete: SetNull)
+  supervisorScore    Float?
+  supervisorComment  String?
+  supervisorGradedAt DateTime?
+
+  headId             String?
+  head               User?       @relation("HeadEvaluations", fields: [headId], references: [id], onDelete: SetNull)
+  headScore          Float?
+  headComment        String?
+  headApprovedAt     DateTime?
+
+  totalScore         Float?
+  finalGrade         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([studentId])
+}
+
+model Notification {
+  id              String           @id @default(cuid())
+  userId          String
+  user            User             @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  type            NotificationType @default(INFO)
+  title           String
+  message         String
+  isRead          Boolean          @default(false)
+  metadata        Json?
+  sentViaTelegram Boolean          @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+}
+
+model TelegramLinkToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation("UserTelegramTokens", fields: [userId], references: [id], onDelete: Cascade)
+  token     String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([token])
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation("UserAuditLogs", fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  oldValues  Json?
+  newValues  Json?
+  ipAddress  String?
+  userAgent  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
